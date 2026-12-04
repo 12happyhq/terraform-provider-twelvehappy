@@ -1,0 +1,33 @@
+name: acceptance
+
+# By hand only. Runs the provider with a real Terraform against the dedicated
+# Pro test organization. Needs the secrets TWELVEHAPPY_API_KEY and
+# TWELVEHAPPY_TEST_ORG (named here, never written).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - run: go test ./internal/provider -run TestAcc -v -timeout 30m
+        env:
+          TF_ACC: "1"
+          TWELVEHAPPY_API_KEY: ${{ secrets.TWELVEHAPPY_API_KEY }}
+          TWELVEHAPPY_TEST_ORG: ${{ secrets.TWELVEHAPPY_TEST_ORG }}
+      - if: always()
+        run: go test ./internal/provider -v -sweep=12happy -timeout 30m
+        env:
+          TWELVEHAPPY_API_KEY: ${{ secrets.TWELVEHAPPY_API_KEY }}
+          TWELVEHAPPY_TEST_ORG: ${{ secrets.TWELVEHAPPY_TEST_ORG }}
