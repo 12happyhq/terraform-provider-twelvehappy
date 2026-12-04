@@ -69,7 +69,7 @@ func New(cfg Config) (*Client, error) {
 		return nil, errors.New("api_url is not a valid URL")
 	}
 	loopback := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
-	if u.Scheme != "https" && !(u.Scheme == "http" && loopback) {
+	if u.Scheme != "https" && (u.Scheme != "http" || !loopback) {
 		return nil, errors.New("api_url must use https")
 	}
 	if cfg.MaxRetries < 0 {
@@ -223,7 +223,7 @@ func (c *Client) once(ctx context.Context, method, path string, payload []byte) 
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if err != nil {
 		return 0, nil, nil, err

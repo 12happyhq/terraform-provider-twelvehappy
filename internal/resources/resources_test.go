@@ -481,7 +481,9 @@ func TestRoutingReplacesTheWholeListInOnePutSortedByDelay(t *testing.T) {
 func TestRoutingDeleteSendsAnEmptyList(t *testing.T) {
 	f, d := newFake(t)
 	mon, _ := monitorCreate(ctx, d, newMonitorPlan("Shop", "https://shop.example/"))
-	routingPut(ctx, d, mon.ID.ValueString(), routeSet([3]any{"chan-a", 0, "down"}))
+	if _, err := routingPut(ctx, d, mon.ID.ValueString(), routeSet([3]any{"chan-a", 0, "down"})); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := routingDelete(ctx, d, mon.ID.ValueString()); err != nil {
 		t.Fatal(err)
@@ -505,7 +507,9 @@ func TestRoutingReadOfAGoneMonitorIsHandled(t *testing.T) {
 func TestRoutingReadsWhatTheAPIHolds(t *testing.T) {
 	_, d := newFake(t)
 	mon, _ := monitorCreate(ctx, d, newMonitorPlan("Shop", "https://shop.example/"))
-	routingPut(ctx, d, mon.ID.ValueString(), routeSet([3]any{"chan-a", 0, "down"}))
+	if _, err := routingPut(ctx, d, mon.ID.ValueString(), routeSet([3]any{"chan-a", 0, "down"})); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := routingRead(ctx, d, mon.ID.ValueString())
 	if err != nil || !got.Equal(routeSet([3]any{"chan-a", 0, "down"})) {

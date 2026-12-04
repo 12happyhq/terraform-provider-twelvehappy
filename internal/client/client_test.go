@@ -38,7 +38,7 @@ func TestSendsKeyOnlyAsHeaderAndTheUserAgent(t *testing.T) {
 		if strings.Contains(r.URL.String(), testKey) {
 			t.Error("the key is in the URL")
 		}
-		w.Write([]byte(`{"data":{"id":"x"}}`))
+		mustWrite(t, w, `{"data":{"id":"x"}}`)
 	}, 0)
 
 	var out struct{ Data struct{ ID string } }
@@ -55,7 +55,7 @@ func TestA429IsRetriedAfterRetryAfterThenSucceeds(t *testing.T) {
 			w.WriteHeader(429)
 			return
 		}
-		w.Write([]byte(`{}`))
+		mustWrite(t, w, `{}`)
 	}, 3)
 
 	if err := c.Do(context.Background(), "POST", "/organizations/me/monitors", map[string]string{"a": "b"}, nil); err != nil {
@@ -73,7 +73,7 @@ func TestA429ForeverGivesADiagnosticAfterMaxRetries(t *testing.T) {
 		w.Header().Set("Retry-After", "3600")
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(429)
-		w.Write([]byte(`{"title":"Too many requests","detail":"Slow down."}`))
+		mustWrite(t, w, `{"title":"Too many requests","detail":"Slow down."}`)
 	}, 2)
 
 	err := c.Do(context.Background(), "GET", "/monitors/x", nil, nil)
@@ -121,7 +121,7 @@ func TestA5xxOnAPostIsNotRetriedButOnAGetIs(t *testing.T) {
 			w.WriteHeader(502)
 			return
 		}
-		w.Write([]byte(`{}`))
+		mustWrite(t, w, `{}`)
 	}, 3)
 
 	if err := c.Do(context.Background(), "POST", "/x", map[string]string{}, nil); Status(err) != 502 {
@@ -177,9 +177,9 @@ func TestProblemJSONBecomesADiagnosticWithItsFieldMessagesAndNeverTheBody(t *tes
 	c, _ := newTest(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(422)
-		w.Write([]byte(`{"title":"Validation failed","detail":"The given data was invalid.",
+		mustWrite(t, w, `{"title":"Validation failed","detail":"The given data was invalid.",
 			"errors":{"target":["The target must be a URL."],"interval_seconds":["Too short."]},
-			"debug":"BODY-TEXT-THAT-MUST-NOT-BE-SHOWN"}`))
+			"debug":"BODY-TEXT-THAT-MUST-NOT-BE-SHOWN"}`)
 	}, 0)
 
 	err := c.Do(context.Background(), "POST", "/x", map[string]string{}, nil)
@@ -200,7 +200,7 @@ func TestProblemJSONBecomesADiagnosticWithItsFieldMessagesAndNeverTheBody(t *tes
 func TestThe403PlanSentenceIsTheDiagnostic(t *testing.T) {
 	c, _ := newTest(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
-		w.Write([]byte(`{"title":"Not on your plan","detail":"Your Free plan does not include maintenance windows.","plan":"free"}`))
+		mustWrite(t, w, `{"title":"Not on your plan","detail":"Your Free plan does not include maintenance windows.","plan":"free"}`)
 	}, 0)
 
 	err := c.Do(context.Background(), "POST", "/x", map[string]string{}, nil)
@@ -212,7 +212,7 @@ func TestThe403PlanSentenceIsTheDiagnostic(t *testing.T) {
 func TestTheKeyNeverAppearsInAnErrorEvenWhenTheAPIEchoesIt(t *testing.T) {
 	c, _ := newTest(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
-		w.Write([]byte(`{"title":"Unauthenticated","detail":"Bad key ` + testKey + `"}`))
+		mustWrite(t, w, `{"title":"Unauthenticated","detail":"Bad key `+testKey+`"}`)
 	}, 0)
 
 	err := c.Do(context.Background(), "GET", "/x", nil, nil)
@@ -276,5 +276,12 @@ func TestAContextCancelStopsTheWait(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Fatal("the wait ignored the context")
+	}
+}
+
+func mustWrite(t *testing.T, w http.ResponseWriter, body string) {
+	t.Helper()
+	if _, err := w.Write([]byte(body)); err != nil {
+		t.Errorf("write: %v", err)
 	}
 }

@@ -27,7 +27,11 @@ func fakeAPI(t *testing.T, monitors []map[string]any, perPage int) (*client.Data
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.RequestURI())
 		w.Header().Set("Content-Type", "application/json")
-		out := func(v any) { json.NewEncoder(w).Encode(v) }
+		out := func(v any) {
+			if err := json.NewEncoder(w).Encode(v); err != nil {
+				t.Errorf("encode: %v", err)
+			}
+		}
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/plan"):
 			out(map[string]any{"data": map[string]any{"plan": "pro", "effective_limits": map[string]any{"min_interval_seconds": 30}}})

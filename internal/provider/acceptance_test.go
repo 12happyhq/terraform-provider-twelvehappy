@@ -50,15 +50,6 @@ func accOrg() string {
 	return "me"
 }
 
-func accClient(t *testing.T) *client.Client {
-	t.Helper()
-	c, err := client.New(client.Config{APIKey: os.Getenv("TWELVEHAPPY_API_KEY"), BaseURL: os.Getenv("TWELVEHAPPY_API_URL"), MaxRetries: 5})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
-}
-
 func accProvider() string {
 	return fmt.Sprintf("provider \"twelvehappy\" {\n  organization_id = %q\n}\n", accOrg())
 }

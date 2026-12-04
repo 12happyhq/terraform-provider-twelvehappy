@@ -84,7 +84,9 @@ func (f *fakeAPI) problem(w http.ResponseWriter, status int, title, detail strin
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		f.t.Errorf("encode: %v", err)
+	}
 }
 
 func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +182,9 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 func (f *fakeAPI) ok(w http.ResponseWriter, status int, data any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]any{"data": data})
+	if err := json.NewEncoder(w).Encode(map[string]any{"data": data}); err != nil {
+		f.t.Errorf("encode: %v", err)
+	}
 }
 
 // create stores what the API would: the request, plus its own defaults.
@@ -382,7 +386,9 @@ func refusing(t *testing.T, status int, body string) *client.Data {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(status)
-		w.Write([]byte(body))
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Errorf("write: %v", err)
+		}
 	}))
 	t.Cleanup(srv.Close)
 	c, err := client.New(client.Config{APIKey: testKey, BaseURL: srv.URL + "/v1"})

@@ -46,12 +46,14 @@ func TestCheckedInPagesAreCurrent(t *testing.T) {
 func TestDocsMakeNoOverclaims(t *testing.T) {
 	banned := regexp.MustCompile(`(?i)\binstant(ly)?\b|real-?time|everything as code|zero.downtime`)
 	var files []string
-	filepath.Walk(filepath.Join(root, "docs"), func(p string, i os.FileInfo, _ error) error {
+	if err := filepath.Walk(filepath.Join(root, "docs"), func(p string, i os.FileInfo, _ error) error {
 		if i != nil && !i.IsDir() {
 			files = append(files, p)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	files = append(files, filepath.Join(root, "README.md"))
 	for _, f := range files {
 		b, err := os.ReadFile(f)
@@ -135,12 +137,14 @@ func schemas(t *testing.T) (res, data map[string]kind) {
 func TestExamplesMatchTheSchemas(t *testing.T) {
 	res, data := schemas(t)
 	var files []string
-	filepath.Walk(filepath.Join(root, "examples"), func(p string, i os.FileInfo, _ error) error {
+	if err := filepath.Walk(filepath.Join(root, "examples"), func(p string, i os.FileInfo, _ error) error {
 		if i != nil && strings.HasSuffix(p, ".tf") {
 			files = append(files, p)
 		}
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if len(files) < 9 {
 		t.Fatalf("found only %d examples", len(files))
 	}
