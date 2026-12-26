@@ -341,9 +341,10 @@ func TestAChangedAddressSendsTheHeadersAgain(t *testing.T) {
 	}
 }
 
-// The API refuses a new host with a stored request body unless the body is sent again (Trello #356): the provider sends the
-// configured text with the new address, or null when there is none, so an apply is not blocked.
-func TestAChangedAddressSendsTheRequestBodyAgain(t *testing.T) {
+// The API refuses a new host with a stored request body unless the body is sent again (Trello #356). The provider sends
+// the configured text with the new address, and nothing when none is configured, so a body set outside Terraform is never
+// removed without a word.
+func TestAChangedAddressSendsTheConfiguredRequestBodyAgain(t *testing.T) {
 	f, d := newFake(t)
 	plan := newMonitorPlan("API", "https://api.example/")
 	plan.HTTPMethod = types.StringValue("POST")
@@ -371,7 +372,7 @@ func TestAChangedAddressSendsTheRequestBodyAgain(t *testing.T) {
 		t.Fatalf("body sent with the new address = %v", got)
 	}
 
-	// A body configured away, with the address moving at the same time: null, not the old text.
+	// Configured away (null) while the address moves: the diff itself removes it, as for any attribute.
 	gone := moved
 	gone.Target = types.StringValue("https://third.example/")
 	gone.RequestBody = types.StringNull()
@@ -381,17 +382,53 @@ func TestAChangedAddressSendsTheRequestBodyAgain(t *testing.T) {
 	if v, ok := f.last().Body["request_body"]; !ok || v != nil {
 		t.Fatalf("body = %v, want request_body: null", f.last().Body)
 	}
+}
 
-	// No body ever configured: the address moves with null.
-	bare := newMonitorPlan("Bare", "https://bare.example/")
-	bareState, _ := monitorCreate(ctx, d, bare)
-	bareMoved := bareState
-	bareMoved.Target = types.StringValue("https://bare2.example/")
-	if _, err := monitorUpdate(ctx, d, bareMoved, bareState); err != nil {
+func TestABodySetOutsideTerraformIsKeptAndAnotherHostSaysWhy(t *testing.T) {
+	f, d := newFake(t)
+	state, err := monitorCreate(ctx, d, newMonitorPlan("Imported", "https://imp.example/"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if v, ok := f.last().Body["request_body"]; !ok || v != nil {
-		t.Fatalf("body = %v, want request_body: null", f.last().Body)
+
+	// A body set outside Terraform (an import, the API): the configuration has none, and so has the state.
+	f.objects["monitors/"+state.ID.ValueString()]["request_body"] = "set-elsewhere"
+
+	// The same host, another path: nothing about the body is sent, and the API keeps it.
+	same := state
+	same.Target = types.StringValue("https://www.imp.example/health")
+	if _, err := monitorUpdate(ctx, d, same, state); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := f.last().Body["request_body"]; sent {
+		t.Fatalf("a body that is not configured was sent: %v", f.last().Body)
+	}
+	if got := f.objects["monitors/"+state.ID.ValueString()]["request_body"]; got != "set-elsewhere" {
+		t.Fatalf("the body was lost: %v", got)
+	}
+
+	// Another host: still nothing sent, and the API's refusal reaches the user instead of a silent removal.
+	moved := same
+	moved.Target = types.StringValue("https://other.example/")
+	if _, err := monitorUpdate(ctx, d, moved, same); err == nil || !strings.Contains(err.Error(), "request_body") {
+		t.Fatalf("error = %v, want the API's request_body refusal", err)
+	}
+	if got := f.objects["monitors/"+state.ID.ValueString()]["request_body"]; got != "set-elsewhere" {
+		t.Fatalf("the body was lost: %v", got)
+	}
+
+	// request_body = "" is configured, and removes it: the address can then move.
+	cleared := same
+	cleared.RequestBody = types.StringValue("")
+	cleared.Target = types.StringValue("https://other.example/")
+	if _, err := monitorUpdate(ctx, d, cleared, same); err != nil {
+		t.Fatalf("an empty configured body did not clear it: %v", err)
+	}
+	if got := f.last().Body["request_body"]; got != "" {
+		t.Fatalf("body sent = %#v", got)
+	}
+	if got := f.objects["monitors/"+state.ID.ValueString()]["request_body"]; got != "" {
+		t.Fatalf("the body is still %v", got)
 	}
 }
 
