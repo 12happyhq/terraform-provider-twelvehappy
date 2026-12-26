@@ -3,9 +3,11 @@ package resources
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -165,6 +167,15 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			f.problem(w, 404, "Not found", "", nil, nil)
 			return
 		}
+		// Leak A of Trello #352: another host with headers stored needs the values entered again (or removed).
+		if t, ok := body["target"].(string); ok && kind == "monitors" {
+			if stored, _ := obj["request_headers"].(map[string]any); len(stored) > 0 && hostOf(t) != hostOf(fmt.Sprint(obj["target"])) {
+				if _, sent := body["request_headers"]; !sent {
+					f.problem(w, 422, "Cannot save", "Enter the header values again for the new address.", map[string][]string{"request_headers": {"Enter the header values again for the new address."}}, nil)
+					return
+				}
+			}
+		}
 		f.apply(kind, obj, body)
 		f.ok(w, 200, f.present(kind, obj))
 	case r.Method == "DELETE":
@@ -213,8 +224,35 @@ func (f *fakeAPI) create(kind, org, id string, body map[string]any) map[string]a
 	return obj
 }
 
+// hostOf is a URL's host without a leading www.
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.")
+}
+
 func (f *fakeAPI) apply(kind string, obj map[string]any, body map[string]any) {
 	for k, v := range body {
+		if k == "request_headers" && kind == "monitors" {
+			// The mask sent back keeps the stored value of that name.
+			stored, _ := obj[k].(map[string]any)
+			if sent, ok := v.(map[string]any); ok {
+				merged := map[string]any{}
+				for name, val := range sent {
+					if val == "********" {
+						for sn, sv := range stored {
+							if strings.EqualFold(sn, name) {
+								val = sv
+							}
+						}
+					}
+					merged[name] = val
+				}
+				v = merged
+			}
+		}
 		obj[k] = v
 	}
 	if kind == "monitors" {
@@ -241,9 +279,14 @@ func (f *fakeAPI) present(kind string, o map[string]any) map[string]any {
 		}
 		switch o["check_type"] {
 		case "http", "keyword":
-			headers := o["request_headers"]
-			if headers == nil {
-				headers = []any{} // PHP's empty array
+			// The API shows the names only, every value as the mask (Trello #352).
+			headers := any([]any{}) // PHP's empty array
+			if stored, _ := o["request_headers"].(map[string]any); len(stored) > 0 {
+				masked := map[string]any{}
+				for name := range stored {
+					masked[name] = "********"
+				}
+				headers = masked
 			}
 			out["http"] = map[string]any{
 				"method": o["http_method"], "expected_status_codes": o["expected_status_codes"], "request_headers": headers,
