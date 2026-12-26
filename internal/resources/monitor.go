@@ -294,6 +294,13 @@ func monitorUpdate(ctx context.Context, d *client.Data, plan, state monitorModel
 		if _, sent := body["request_headers"]; !sent {
 			body["request_headers"] = toAPIOrNil(plan.RequestHeaders)
 		}
+		// The same for the request body (Trello #356), but only when the configuration has one: the API refuses a new
+		// host with a stored body unless it is sent again with it. With none configured nothing is sent, so a body set
+		// outside Terraform (an imported monitor) is not removed without a word: it stays on the same host, and on
+		// another host the API answers 422 with the reason. "" is a configured value: it removes the body.
+		if _, sent := body["request_body"]; !sent && !plan.RequestBody.IsNull() && !plan.RequestBody.IsUnknown() {
+			body["request_body"] = plan.RequestBody.ValueString()
+		}
 	}
 	if len(body) > 0 {
 		var out envelope[apiMonitor]
@@ -392,7 +399,7 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"request_body": schema.StringAttribute{
 				Optional: true, Sensitive: true,
-				MarkdownDescription: "`http` and `keyword` only: the request body. **Sensitive**, and never read back from the API: a change made outside Terraform is not detected.",
+				MarkdownDescription: "`http` and `keyword` only: the request body. **Sensitive**, and never read back from the API: a change made outside Terraform is not detected. When `target` changes, it is sent again with it, if it is configured here. A monitor that already has a body set elsewhere keeps it while the host stays the same; on another host the API refuses until the body is configured here. To remove a body, set `request_body = \"\"`.",
 			},
 			"keyword_match":        schema.StringAttribute{Optional: true, MarkdownDescription: "`keyword` only: the text to look for in the response."},
 			"keyword_absent":       optionalComputedBool("`keyword` only: when true the monitor is down if the text *is* found."),
