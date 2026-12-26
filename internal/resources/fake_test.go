@@ -175,6 +175,13 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+			// Trello #356: a stored body does not move to another host on its own either.
+			if stored, _ := obj["request_body"].(string); stored != "" && hostOf(t) != hostOf(fmt.Sprint(obj["target"])) {
+				if _, sent := body["request_body"]; !sent {
+					f.problem(w, 422, "Cannot save", "Send request_body again with the new address.", map[string][]string{"request_body": {"Send request_body again with the new address."}}, nil)
+					return
+				}
+			}
 		}
 		f.apply(kind, obj, body)
 		f.ok(w, 200, f.present(kind, obj))

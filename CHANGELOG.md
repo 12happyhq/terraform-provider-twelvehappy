@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- When `target` changes, the configured `request_body` is sent again with it (`null` when there is none): the API asks for the body again whenever a monitor's address moves to another host, as it does for the headers.
+
 ## 0.1.1
 
 - `request_headers`: the API no longer returns the values of a monitor's request headers, only the names, each value as `********`. The provider reads a masked value as the configured value of the same name, so a plan right after apply shows no diff. A value changed outside Terraform is no longer noticed; a header added or removed there still is.

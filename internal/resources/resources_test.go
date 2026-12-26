@@ -341,6 +341,60 @@ func TestAChangedAddressSendsTheHeadersAgain(t *testing.T) {
 	}
 }
 
+// The API refuses a new host with a stored request body unless the body is sent again (Trello #356): the provider sends the
+// configured text with the new address, or null when there is none, so an apply is not blocked.
+func TestAChangedAddressSendsTheRequestBodyAgain(t *testing.T) {
+	f, d := newFake(t)
+	plan := newMonitorPlan("API", "https://api.example/")
+	plan.HTTPMethod = types.StringValue("POST")
+	plan.RequestBody = types.StringValue("demo-body-1")
+	state, err := monitorCreate(ctx, d, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := state
+	renamed.Name = types.StringValue("API (EU)")
+	if _, err := monitorUpdate(ctx, d, renamed, state); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := f.last().Body["request_body"]; sent {
+		t.Fatalf("a rename sent the body: %v", f.last().Body)
+	}
+
+	moved := state
+	moved.Target = types.StringValue("https://elsewhere.example/")
+	if _, err := monitorUpdate(ctx, d, moved, state); err != nil {
+		t.Fatalf("a new address with a body configured was refused: %v", err)
+	}
+	if got := f.last().Body["request_body"]; got != "demo-body-1" {
+		t.Fatalf("body sent with the new address = %v", got)
+	}
+
+	// A body configured away, with the address moving at the same time: null, not the old text.
+	gone := moved
+	gone.Target = types.StringValue("https://third.example/")
+	gone.RequestBody = types.StringNull()
+	if _, err := monitorUpdate(ctx, d, gone, moved); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := f.last().Body["request_body"]; !ok || v != nil {
+		t.Fatalf("body = %v, want request_body: null", f.last().Body)
+	}
+
+	// No body ever configured: the address moves with null.
+	bare := newMonitorPlan("Bare", "https://bare.example/")
+	bareState, _ := monitorCreate(ctx, d, bare)
+	bareMoved := bareState
+	bareMoved.Target = types.StringValue("https://bare2.example/")
+	if _, err := monitorUpdate(ctx, d, bareMoved, bareState); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := f.last().Body["request_body"]; !ok || v != nil {
+		t.Fatalf("body = %v, want request_body: null", f.last().Body)
+	}
+}
+
 func TestTheRequestBodyIsNeverReadBack(t *testing.T) {
 	_, d := newFake(t)
 	plan := newMonitorPlan("API", "https://api.example/")
