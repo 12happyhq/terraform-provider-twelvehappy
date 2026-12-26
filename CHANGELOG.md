@@ -1,8 +1,11 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.1
 
-Request headers (Trello #352): the API no longer returns the values of a monitor's `request_headers`, only the names, each value as `********`. The provider reads a masked value as the configured value of the same name, so a plan right after apply shows no diff. A value changed outside Terraform is no longer noticed (a header added or removed there still is). When `target` changes, the headers are sent again with it, because the API asks for the values again whenever a monitor's address moves to another host. Publish this release before the API change is deployed: an earlier provider would show a diff on every plan for a monitor with headers, and fail an apply as inconsistent.
+- `request_headers`: the API no longer returns the values of a monitor's request headers, only the names, each value as `********`. The provider reads a masked value as the configured value of the same name, so a plan right after apply shows no diff. A value changed outside Terraform is no longer noticed; a header added or removed there still is.
+- When `target` changes, the configured `request_headers` are sent again with it: the API asks for the values again whenever a monitor's address moves to another host.
+
+## 0.1.0 (5 December 2026)
 
 First release. Five resources and two data sources:
 
