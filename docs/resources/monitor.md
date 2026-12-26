@@ -68,7 +68,7 @@ variable "health_token" {
 - `organization_id` (String) The organization this resource lives in. Defaults to the provider's `organization_id`. Changing it recreates the resource.
 - `region_mode` (String) `default` (the nearest location, plus a second to confirm a failure), `random` or `custom` (every location in `regions`).
 - `regions` (Set of String) Locations to check from. Only with `region_mode = "custom"`, where it is required. Otherwise what the API chose.
-- `request_body` (String, Sensitive) `http` and `keyword` only: the request body. **Sensitive**, and never read back from the API: a change made outside Terraform is not detected. When `target` changes, it is sent again with it.
+- `request_body` (String, Sensitive) `http` and `keyword` only: the request body. **Sensitive**, and never read back from the API: a change made outside Terraform is not detected. When `target` changes, it is sent again with it. If the monitor already has a request body, configure it here before changing `target`: otherwise it is removed.
 - `request_headers` (Map of String, Sensitive) `http` and `keyword` only: headers to send. **Sensitive**: they can hold credentials, and Terraform keeps them in its state in clear text. The API never returns the values, only the names (each value as `********`), so a value changed outside Terraform is not detected; a header added or removed there is. When `target` changes, the headers are sent again with it.
 - `sensitivity` (String) `standard` or `sensitive` (an incident on the first failed or slow check).
 - `ssl_expiry_warn_days` (Number) Warn this many days before the certificate expires, 1 to 365.

@@ -2,7 +2,7 @@
 
 ## 0.1.2
 
-- When `target` changes, the configured `request_body` is sent again with it (`null` when there is none): the API asks for the body again whenever a monitor's address moves to another host, as it does for the headers.
+- When `target` changes, the configured `request_body` is sent again with it (`null` when there is none): the API asks for the body again whenever a monitor's address moves to another host, as it does for the headers. If the monitor already has a request body, configure it here before changing `target`: otherwise it is removed.
 
 ## 0.1.1
 

@@ -401,7 +401,7 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"request_body": schema.StringAttribute{
 				Optional: true, Sensitive: true,
-				MarkdownDescription: "`http` and `keyword` only: the request body. **Sensitive**, and never read back from the API: a change made outside Terraform is not detected. When `target` changes, it is sent again with it.",
+				MarkdownDescription: "`http` and `keyword` only: the request body. **Sensitive**, and never read back from the API: a change made outside Terraform is not detected. When `target` changes, it is sent again with it. If the monitor already has a request body, configure it here before changing `target`: otherwise it is removed.",
 			},
 			"keyword_match":        schema.StringAttribute{Optional: true, MarkdownDescription: "`keyword` only: the text to look for in the response."},
 			"keyword_absent":       optionalComputedBool("`keyword` only: when true the monitor is down if the text *is* found."),
