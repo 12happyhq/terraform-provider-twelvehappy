@@ -238,6 +238,109 @@ func TestRequestHeadersKeepTheConfiguredSpellingAndAnEmptyAnswerIsNull(t *testin
 	}
 }
 
+// The API answers header NAMES with a fixed mask instead of the values (Trello #352). The configured value is kept
+// for the same name, so a plan right after apply is empty, with the old state and with the new answer.
+func TestMaskedHeaderValuesAreTheConfiguredValuesSoThereIsNoDiff(t *testing.T) {
+	f, d := newFake(t)
+	plan := newMonitorPlan("API", "https://api.example/")
+	plan.RequestHeaders = types.MapValueMust(types.StringType, map[string]attr.Value{"X-Token": types.StringValue("s3cret"), "apikey": types.StringValue("k3y")})
+
+	state, err := monitorCreate(ctx, d, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !state.RequestHeaders.Equal(plan.RequestHeaders) {
+		t.Fatalf("after apply: %v", state.RequestHeaders)
+	}
+	if got := f.objects["monitors/id-b"]["request_headers"]; got == nil {
+		t.Fatal("the headers were not sent")
+	}
+
+	// The refresh that follows reads the masks and still holds the configured values, in their spelling.
+	again, err := monitorRead(ctx, d, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.RequestHeaders.Equal(plan.RequestHeaders) {
+		t.Fatalf("a plan after apply would show a diff: %v", again.RequestHeaders)
+	}
+
+	// The same answer, by hand, in another case.
+	if got := headersFromAPI(plan.RequestHeaders, map[string]string{"x-token": headerMask, "APIKEY": headerMask}); !got.Equal(plan.RequestHeaders) {
+		t.Fatalf("case: %v", got)
+	}
+	// A name added or removed outside Terraform is still seen (its value is the mask: only the name is known).
+	added := headersFromAPI(plan.RequestHeaders, map[string]string{"x-token": headerMask, "apikey": headerMask, "x-extra": headerMask})
+	if added.Equal(plan.RequestHeaders) || added.Elements()["x-extra"] != types.StringValue(headerMask) {
+		t.Fatalf("an added name was not noticed: %v", added)
+	}
+	if removed := headersFromAPI(plan.RequestHeaders, map[string]string{"x-token": headerMask}); removed.Equal(plan.RequestHeaders) {
+		t.Fatal("a removed name was not noticed")
+	}
+	// An import has no configured values: it reads the names with the mask, and the configuration then replaces them.
+	if got := headersFromAPI(types.MapNull(types.StringType), map[string]string{"x-token": headerMask}); got.IsNull() || got.Elements()["x-token"] != types.StringValue(headerMask) {
+		t.Fatalf("import: %v", got)
+	}
+	// An API that still answers the values is read as before: the same values are no diff, other ones are.
+	if got := headersFromAPI(plan.RequestHeaders, map[string]string{"x-token": "s3cret", "apikey": "k3y"}); !got.Equal(plan.RequestHeaders) {
+		t.Fatalf("old answer: %v", got)
+	}
+}
+
+// Changing only a name must not send the headers (the mask sent back would keep them anyway), and changing the
+// address must send them again, with the configured values, or the API refuses (a new host would otherwise be
+// handed the old key).
+func TestAChangedAddressSendsTheHeadersAgain(t *testing.T) {
+	f, d := newFake(t)
+	plan := newMonitorPlan("API", "https://api.example/")
+	plan.RequestHeaders = types.MapValueMust(types.StringType, map[string]attr.Value{"apikey": types.StringValue("k3y")})
+	state, err := monitorCreate(ctx, d, plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := state
+	renamed.Name = types.StringValue("API (EU)")
+	if _, err := monitorUpdate(ctx, d, renamed, state); err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := f.last().Body["request_headers"]; sent {
+		t.Fatalf("a rename sent the headers: %v", f.last().Body)
+	}
+
+	moved := state
+	moved.Target = types.StringValue("https://elsewhere.example/")
+	next, err := monitorUpdate(ctx, d, moved, state)
+	if err != nil {
+		t.Fatalf("a new address with headers configured was refused: %v", err)
+	}
+	if got := f.last().Body["request_headers"]; !reflect.DeepEqual(got, map[string]any{"apikey": "k3y"}) {
+		t.Fatalf("headers sent with the new address = %v", got)
+	}
+	if !next.RequestHeaders.Equal(plan.RequestHeaders) {
+		t.Fatalf("state = %v", next.RequestHeaders)
+	}
+
+	// The same host with or without www is not another host: nothing to send again, and the API does not ask.
+	www := next
+	www.Target = types.StringValue("https://www.elsewhere.example/")
+	if _, err := monitorUpdate(ctx, d, www, next); err != nil {
+		t.Fatal(err)
+	}
+
+	// No headers configured: the new address is sent with null, which clears any added outside Terraform.
+	bare := newMonitorPlan("Bare", "https://bare.example/")
+	bareState, _ := monitorCreate(ctx, d, bare)
+	bareMoved := bareState
+	bareMoved.Target = types.StringValue("https://bare2.example/")
+	if _, err := monitorUpdate(ctx, d, bareMoved, bareState); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := f.last().Body["request_headers"]; !ok || v != nil {
+		t.Fatalf("body = %v, want request_headers: null", f.last().Body)
+	}
+}
+
 func TestTheRequestBodyIsNeverReadBack(t *testing.T) {
 	_, d := newFake(t)
 	plan := newMonitorPlan("API", "https://api.example/")

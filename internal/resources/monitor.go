@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
@@ -210,8 +211,16 @@ func (m monitorModel) fromAPI(a apiMonitor) monitorModel {
 	return out
 }
 
+// headerMask is what the API answers in place of every header value (Trello #352): the names, never the values.
+const headerMask = "********"
+
 // headersFromAPI keeps the configured map when the API's is the same (header names
 // are case-insensitive and the API may change their case), and null when neither has any.
+//
+// The API shows only the names: each value comes back as headerMask. A masked value is read as the configured
+// value of the same name (and in the configured spelling), so a plan right after apply shows no diff. A value
+// changed outside Terraform is therefore no longer noticed, a name added or removed there still is. An older
+// API that still answers the values is compared by value, as before.
 func headersFromAPI(prior types.Map, api map[string]string) types.Map {
 	if len(api) == 0 {
 		if known(prior) && len(prior.Elements()) > 0 {
@@ -219,22 +228,42 @@ func headersFromAPI(prior types.Map, api map[string]string) types.Map {
 		}
 		return prior
 	}
+	cur := map[string]string{}
 	if known(prior) {
-		cur := map[string]string{}
 		for k, v := range prior.Elements() {
 			if s, ok := v.(types.String); ok {
 				cur[k] = s.ValueString()
 			}
 		}
-		if sameHeaders(cur, api) {
-			return prior
-		}
 	}
-	vals := make(map[string]attr.Value, len(api))
-	for k, v := range api {
+	resolved := make(map[string]string, len(api))
+	for name, v := range api {
+		if v == headerMask {
+			for k, configured := range cur {
+				if strings.EqualFold(k, name) {
+					name, v = k, configured
+					break
+				}
+			}
+		}
+		resolved[name] = v
+	}
+	if known(prior) && sameHeaders(cur, resolved) {
+		return prior
+	}
+	vals := make(map[string]attr.Value, len(resolved))
+	for k, v := range resolved {
 		vals[k] = types.StringValue(v)
 	}
 	return types.MapValueMust(types.StringType, vals)
+}
+
+// toAPIOrNil is the map as the API takes it, or JSON null when there is none.
+func toAPIOrNil(m types.Map) any {
+	if m.IsNull() {
+		return nil
+	}
+	return toAPI(m)
 }
 
 // ---- CRUD on plain values -------------------------------------------------------
@@ -259,6 +288,13 @@ func monitorRead(ctx context.Context, d *client.Data, state monitorModel) (monit
 
 func monitorUpdate(ctx context.Context, d *client.Data, plan, state monitorModel) (monitorModel, error) {
 	body := requestBody(monitorFields, plan, state)
+	// A new address is a new place for the headers to go, so the API wants every value entered again (or removed)
+	// whenever the address changes (Trello #352). Send the configured headers with it, null when there are none.
+	if _, moved := body["target"]; moved && !plan.RequestHeaders.IsUnknown() && (plan.CheckType.ValueString() == "http" || plan.CheckType.ValueString() == "keyword") {
+		if _, sent := body["request_headers"]; !sent {
+			body["request_headers"] = toAPIOrNil(plan.RequestHeaders)
+		}
+	}
 	if len(body) > 0 {
 		var out envelope[apiMonitor]
 		if err := d.Do(ctx, "PATCH", "/monitors/"+state.ID.ValueString(), body, &out); err != nil {
@@ -352,7 +388,7 @@ func (r *monitorResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			},
 			"request_headers": schema.MapAttribute{
 				Optional: true, Sensitive: true, ElementType: types.StringType,
-				MarkdownDescription: "`http` and `keyword` only: headers to send. **Sensitive**: they can hold credentials, and Terraform keeps them in its state in clear text.",
+				MarkdownDescription: "`http` and `keyword` only: headers to send. **Sensitive**: they can hold credentials, and Terraform keeps them in its state in clear text. The API never returns the values, only the names (each value as `********`), so a value changed outside Terraform is not detected; a header added or removed there is. When `target` changes, the headers are sent again with it.",
 			},
 			"request_body": schema.StringAttribute{
 				Optional: true, Sensitive: true,
