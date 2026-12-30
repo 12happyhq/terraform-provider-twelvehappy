@@ -21,6 +21,7 @@ resource "twelvehappy_monitor" "site" {
 ```
 
 - Resources: `twelvehappy_monitor`, `twelvehappy_alert_channel`, `twelvehappy_monitor_routing`, `twelvehappy_maintenance_window`, `twelvehappy_status_page`.
+- Visual monitors (Pro and Agency): `check_type = "visual"` creates a [visual monitor](https://www.12hpy.com/visual-monitoring). It takes screenshots of a page on a schedule, compares them with a reference screenshot, and alerts you when the page is blank or changed more than the limit you set with `visual_sensitivity` (`low`, `medium` or `high`). The screenshots and results are in the console, not in Terraform.
 - Data sources: `twelvehappy_organization`, `twelvehappy_monitor`.
 - Documentation: [docs/](docs/), starting with the [getting started guide](docs/guides/getting-started.md).
 - Needs an API key: the Free plan has one (shared with the 12happy MCP server), a second is on Pro.
